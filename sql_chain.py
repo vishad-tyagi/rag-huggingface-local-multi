@@ -10,6 +10,7 @@ from langchain_core.prompts import PromptTemplate
 from langchain_community.utilities import SQLDatabase
 
 from hf_models import LangChainMLXLLM, MLXLocalLLM
+from hf_models import SQL_MODEL, CHAT_MODEL
 
 DB_PATH = Path("data.db").resolve()
 
@@ -111,15 +112,16 @@ def execute_read_only_sql(sql: str) -> Dict[str, Any]:
 
 class SQLQueryService:
     def __init__(self):
-        # Read-only SQLAlchemy connection for LangChain schema inspection
+        
         uri = f"sqlite:///file:{DB_PATH.as_posix()}?mode=ro&uri=true"
         engine = create_engine(uri, connect_args={"uri": True})
         self.db = SQLDatabase(engine)
 
-        self.sql_llm = LangChainMLXLLM()
-        self.summary_llm = MLXLocalLLM()
+        self.sql_llm = LangChainMLXLLM(model_name=SQL_MODEL)
+        # Use lighter model for explanations
+        self.summary_llm = MLXLocalLLM(CHAT_MODEL)
 
-        # Default top_k = 5 when user does not ask for a larger number
+        
         self.sql_chain = create_sql_query_chain(
             llm=self.sql_llm,
             db=self.db,

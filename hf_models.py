@@ -9,11 +9,12 @@ from sentence_transformers import SentenceTransformer
 
 EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 CHAT_MODEL = "mlx-community/Qwen2.5-3B-Instruct-4bit"
+SQL_MODEL = "mlx-community/defog-llama-3-sqlcoder-8b"
 
 _EMBED_MODEL = None
 _EMBED_DEVICE = None
-_MLX_MODEL = None
-_MLX_TOKENIZER = None
+_MODEL_CACHE = {}
+_TOKENIZER_CACHE = {}
 
 
 def _embedding_device() -> str:
@@ -44,20 +45,25 @@ class LocalEmbeddings(Embeddings):
 
 
 class MLXLocalLLM:
-    def __init__(self, model_name: str = CHAT_MODEL):
-        global _MLX_MODEL, _MLX_TOKENIZER
+    def __init__(self, model_name: str):
         self.model_name = model_name
 
-        if _MLX_MODEL is None or _MLX_TOKENIZER is None:
-            _MLX_MODEL, _MLX_TOKENIZER = load(self.model_name)
+        global _MODEL_CACHE, _TOKENIZER_CACHE
 
-        self.model = _MLX_MODEL
-        self.tokenizer = _MLX_TOKENIZER
+        if model_name not in _MODEL_CACHE:
+            model, tokenizer = load(model_name)
+            _MODEL_CACHE[model_name] = model
+            _TOKENIZER_CACHE[model_name] = tokenizer
+
+        self.model = _MODEL_CACHE[model_name]
+        self.tokenizer = _TOKENIZER_CACHE[model_name]
 
     def _format_prompt(self, prompt: str, system_prompt: Optional[str] = None) -> str:
         messages = []
+
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
+
         messages.append({"role": "user", "content": prompt})
 
         return self.tokenizer.apply_chat_template(
@@ -81,6 +87,7 @@ class MLXLocalLLM:
             max_tokens=max_tokens,
             verbose=False,
         )
+
         return output.strip()
 
     def stream_answer(
@@ -97,7 +104,6 @@ class MLXLocalLLM:
             formatted_prompt,
             max_tokens=max_tokens,
         ):
-            # FIXED: Handles both raw strings and objects depending on MLX version
             if isinstance(response, str):
                 yield response
             elif hasattr(response, "text") and response.text:
@@ -106,25 +112,24 @@ class MLXLocalLLM:
                 yield str(response)
 
 class LangChainMLXLLM(LLM):
+
     model_name: str = CHAT_MODEL
-    
-    # FIXED: The proper Pydantic way to handle unvalidated private attributes
     _engine: MLXLocalLLM = PrivateAttr(default=None)
+
+    def __init__(self, model_name: str = CHAT_MODEL, **kwargs):
+        super().__init__(model_name=model_name, **kwargs)
+        self._engine = MLXLocalLLM(model_name=model_name)
 
     @property
     def _llm_type(self) -> str:
         return "mlx_local"
 
     @property
-    def _identifying_params(self) -> dict:
+    def _identifying_params(self):
         return {"model_name": self.model_name}
 
-    def __init__(self, model_name: str = CHAT_MODEL, **kwargs):
-        super().__init__(model_name=model_name, **kwargs)
-        # Now you can assign this normally without Pydantic throwing an error
-        self._engine = MLXLocalLLM(model_name=model_name)
+    def _call(self, prompt: str, stop=None, **kwargs) -> str:
 
-    def _call(self, prompt: str, stop=None, run_manager=None, **kwargs) -> str:
         text = self._engine.answer(
             prompt=prompt,
             system_prompt=None,

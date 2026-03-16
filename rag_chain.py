@@ -3,7 +3,7 @@ from typing import List, Tuple
 
 from langchain_community.vectorstores import FAISS
 
-from hf_models import LocalEmbeddings, MLXLocalLLM
+from hf_models import LocalEmbeddings, MLXLocalLLM, CHAT_MODEL
 
 VECTORSTORE_DIR = Path("vectorstore")
 INDEX_NAME = "faiss_index"
@@ -46,7 +46,7 @@ def build_rag() -> Tuple:
     )
 
     retriever = vectorstore.as_retriever(search_kwargs={"k": 4})
-    llm = MLXLocalLLM()
+    llm = MLXLocalLLM(CHAT_MODEL)
 
     class RAGChain:
         def invoke(self, question: str) -> str:
